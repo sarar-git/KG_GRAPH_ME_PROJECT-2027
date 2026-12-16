@@ -1,4 +1,4 @@
-# TrustRAG Lite — Phase 1: setup, data and knowledge graph
+# TrustRAG Lite
 
 Phase 1 turns one Amazon Reviews 2023 category (Appliances) into the TrustRAG product knowledge graph
 and the FAISS + BM25 search index. Phases 2 to 4 (pipelines, demo, analysis) come after this works on your laptop.
@@ -20,7 +20,7 @@ pip install -r requirements.txt
 3. Install Ollama from https://ollama.com/download and pull the model now, so it is ready for Phase 2:
 
 ```
-ollama pull qwen2.5:3b
+ollama pull llama3.2
 ```
 
 ## 2. Get the data (about 20 to 40 minutes, mostly download)
@@ -72,3 +72,48 @@ Claim polarity comes from a sentiment word list, falling back to the star rating
 
 `tests/make_sample_data.py` writes a tiny fake dataset only for checking that the code runs.
 Never report numbers from it.
+
+
+# Phase 2: Standard RAG (Group 1) and TrustRAG (Group 2)
+
+Needs Ollama running with the model in `config.yaml` (`llm: llama3.2`). Check with `ollama list`.
+
+```
+python scripts/ask.py "quiet ice maker for an apartment"     # one query, both systems, printed in the terminal
+python scripts/run_experiment.py --limit 2                   # quick check on 2 queries
+python scripts/run_experiment.py                             # all 26 test queries, both groups
+python scripts/run_experiment.py --queries queries/dev_queries.csv --run dev   # 10 dev queries for calibration
+```
+
+Results go to `results/<run>/standard_rag.jsonl` and `results/<run>/trustrag.jsonl`, one line per query, with the
+response, the evidence, every claim's label, rho, v, delta, m, z and kappa, and the time each agent took.
+A run can be stopped and restarted; finished queries are skipped.
+
+Ablations (the paper's independent variables):
+
+```
+python scripts/run_experiment.py --run no_kg --systems trustrag --set ablation.use_kg=false
+python scripts/run_experiment.py --run no_verifier --systems trustrag --set ablation.use_verifier=false
+python scripts/run_experiment.py --run k5 --systems trustrag --set retrieval.K=5
+```
+
+## How the two groups work
+
+**Group 1, Standard RAG:** embeds the query, takes the 10 most similar reviews from FAISS (no KG, no agents),
+and asks the LLM to recommend up to 3 products from them.
+
+**Group 2, TrustRAG** (a LangGraph workflow, `trustrag/pipeline.py`):
+
+1. **Planner** reads the query's attributes (noise, leaks, fit, ...) with weights u_a and any price limit.
+2. **Retriever** picks 15 candidate products, then scores every evidence unit of those products with
+   Eq. (1) s(e|q) = alpha*s_dense + beta*s_lex + gamma*s_graph (0.5, 0.2, 0.3) and weights it with
+   Eq. (2) w_e = sigma(s)*f_e*t_e, where t_e is a recency factor with a 3-year half-life.
+   s_graph = 1 when the claim links to a query attribute in the KG, 0.5 when it only links to a candidate product.
+3. **Attribute Analyst** computes attribute quality q_pa = sum(w*polarity)/sum(w) per product, ranks the products
+   and writes candidate claims for the top 3, including frequent reported issues.
+4. **Verifier** runs the NLI model (premise = evidence, hypothesis = claim), splits the evidence into E+ and E-,
+   and computes rho (Eq. 3), v, delta, m and z (Eq. 4). Labels: supported, partially supported, contradicted, unsupported.
+5. **Calibration** maps z to kappa with isotonic regression g (Eq. 5). Until `calibrate.py` (Phase 4) has been run
+   on the dev queries, kappa = z.
+6. **Synthesizer** asks the LLM to explain each product from the verified claims only, then re-verifies every
+   sentence it wrote and drops sentences labelled contradicted or unsupported.

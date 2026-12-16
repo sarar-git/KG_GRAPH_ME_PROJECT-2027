@@ -11,7 +11,7 @@ sampling:
 
 models:
   backend: real                 # real | stub   (stub = tiny stand-ins for testing only, never for paper results)
-  llm: qwen2.5:3b               # Ollama model tag; fits a 4 GB GPU
+  llm: llama3.2                 # Ollama model tag (Llama 3.2 3B); fits a 4 GB GPU
   ollama_url: http://localhost:11434
   embedder: sentence-transformers/all-MiniLM-L6-v2
   nli: cross-encoder/nli-deberta-v3-xsmall
