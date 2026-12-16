@@ -184,13 +184,25 @@ class Engine:
             ranked.append((score, a, findings))
         ranked.sort(key=lambda x: -x[0])
         recs = []
-        for score, a, findings in ranked[: rc["top_products"]]:
+        # twice as many products as will be shown: the Verifier keeps the first ones with verified claims
+        for score, a, findings in ranked[: 2 * rc["top_products"]]:
             claims = []
             for attr, fnd in sorted(findings.items(), key=lambda kv: -kv[1]["W"]):
                 if fnd["n"] == 0:
                     continue
                 pos, neg = ATTR_TEXT[attr]
                 claims.append({"text": pos if fnd["q"] >= 0 else neg, "attribute": attr})
+            if use_kg:
+                # add the product's best-evidenced other attributes (Product -> HAS_ATTRIBUTE in the KG)
+                other = {}
+                for e in ret["evidence"].get(a, []):
+                    if e["source"] == "review" and e["attribute"] in ATTR_TEXT and e["attribute"] not in findings:
+                        o = other.setdefault(e["attribute"], [0.0, 0.0, 0])
+                        o[0] += e["w"]; o[1] += e["w"] * e["polarity"]; o[2] += 1
+                for attr, (W, Wq, n) in sorted(other.items(), key=lambda kv: -kv[1][0]):
+                    if n >= 2 and len(claims) < rc["claims_per_product"]:
+                        pos, neg = ATTR_TEXT[attr]
+                        claims.append({"text": pos if Wq >= 0 else neg, "attribute": attr})
             issues = {}
             for e in ret["evidence"].get(a, []):
                 for iss in e.get("issues", []) or []:
@@ -344,6 +356,13 @@ def build_trustrag_graph(engine):
                 else:
                     c.update({"label": None, "z": None, "evidence": [
                         {"eid": e["review_id"] or e["unit_id"], "text": e["text"], "w": e["w"]} for e in ev[:3]]})
+        n = engine.cfg["recommendation"]["top_products"]
+        if engine.cfg["ablation"]["use_verifier"]:
+            # keep, in rank order, the products that have at least one supported or partially supported claim
+            ok = lambda r: any(c["label"] in ("supported", "partially supported") for c in r["claims"])
+            recs = ([r for r in recs if ok(r)] + [r for r in recs if not ok(r)])[:n]
+        else:
+            recs = recs[:n]
         return {"recs": recs}
 
     def calibration(s):

@@ -81,7 +81,8 @@ class HFNLI:
         name = cfg["models"]["nli"]
         self.torch = torch
         self.tok = AutoTokenizer.from_pretrained(name)
-        self.model = AutoModelForSequenceClassification.from_pretrained(name).eval()
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.model = AutoModelForSequenceClassification.from_pretrained(name).eval().to(self.device)
         labels = {i: l.lower() for i, l in self.model.config.id2label.items()}
         self.ent = [i for i, l in labels.items() if l.startswith("entail")][0]
         self.con = [i for i, l in labels.items() if l.startswith("contra")][0]
@@ -91,9 +92,9 @@ class HFNLI:
         for i in range(0, len(pairs), batch_size):
             batch = pairs[i:i + batch_size]
             enc = self.tok([p for p, _ in batch], [h for _, h in batch], truncation=True, max_length=256,
-                           padding=True, return_tensors="pt")
+                           padding=True, return_tensors="pt").to(self.device)
             with self.torch.no_grad():
-                probs = self.torch.softmax(self.model(**enc).logits, dim=-1).numpy()
+                probs = self.torch.softmax(self.model(**enc).logits, dim=-1).cpu().numpy()
             out.extend((float(p[self.ent]), float(p[self.con])) for p in probs)
         return out
 
