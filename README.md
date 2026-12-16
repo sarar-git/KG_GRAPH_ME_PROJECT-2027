@@ -117,3 +117,62 @@ and asks the LLM to recommend up to 3 products from them.
    on the dev queries, kappa = z.
 6. **Synthesizer** asks the LLM to explain each product from the verified claims only, then re-verifies every
    sentence it wrote and drops sentences labelled contradicted or unsupported.
+
+# Phase 3: the demo
+
+```
+streamlit run app.py
+```
+
+It opens at http://localhost:8501 with three tabs:
+
+- **Ask:** type a shopping need. Standard RAG is on the left and TrustRAG on the right. Each TrustRAG product card
+  shows its overall confidence κ, every sentence with its label (supported, partially supported, contradicted,
+  unsupported) and κ, and an expander with the claims the Verifier checked (ρ, v, δ, m, z) and the review
+  evidence (review ID, date, weight w). Sentences the Verifier removed are listed there too.
+- **Knowledge graph:** node and edge counts and Fig. 2.
+- **How it works:** the six agents and Eq. (1) to (5).
+
+The sidebar has two modes:
+
+- **Live** (needs Ollama running): sliders for K and the number of products, and switches for knowledge graph
+  grounding, claim verification and the Standard RAG comparison, so you can show the ablations live.
+- **Replay saved results** (no model needed): shows the answers stored by `run_experiment.py` in `results/`.
+  To present from a laptop without Ollama, copy the `results/` and `data/` folders to it.
+
+To let someone on the same network open it, run `streamlit run app.py --server.address 0.0.0.0` and give them
+http://<your-IP>:8501.
+
+# Phase 4: labelling and statistics (the paper's Result section)
+
+1. **Run both groups on the 26 test queries** (Phase 2): `python scripts/run_experiment.py`
+2. **Make the labelling workbook:** `python scripts/export_labels.py --run main`
+   creates `labels/main_labelling.xlsx`. Responses get shuffled codes (R001, R002, ...) so reviewers cannot tell
+   which group wrote them. Every sentence is one atomic claim. The Evidence sheet shows the retrieved evidence
+   and the full original review for each response code. The group key is on a hidden sheet.
+3. **Two reviewers label every claim independently** in the `reviewer_1` and `reviewer_2` columns:
+   S supported, P partially supported, C contradicted, U unsupported, X not a claim (excluded from Ntot).
+   Then they discuss the rows where they differ and write the agreed letter in `final_label`.
+4. **Analyse:** `python scripts/analyze.py --labels labels/main_labelling.xlsx`
+   writes to `analysis/main/`:
+
+| File | Paper item |
+| --- | --- |
+| kappa.txt | Cohen's kappa for the testing-setup paragraph |
+| table1_per_query.csv | Table 1: F and H for every query, both groups |
+| table2_group_statistics.csv | Table 2: N, mean, SD, SE mean (and variance) |
+| table3_ttest.csv | Table 3: Levene's test and the independent samples t-test |
+| spss_input.csv + ttest.sps | open the CSV in SPSS, then run the syntax to reproduce Tables 2 and 3 |
+| fig4_mean_faithfulness.png | Fig. 4: mean faithfulness and hallucination rate with 1 SD error bars |
+| paired_ttest.txt | supplementary paired t-test (the same queries are in both groups) |
+| calibration.txt + fig_reliability.png | ECE, Brier score and reliability diagram of TrustRAG's κ |
+| disagreements.csv | claims still needing an agreed final_label |
+
+F = Nsup / Ntot × 100 counts only S; H = Nhal / Ntot × 100 counts C and U; P counts in Ntot only (Eq. 6 and 7).
+A response with no claims has no F or H and is left out of the t-test; check the N in Table 2.
+
+**Optional calibration (Eq. 4 and 5):** run the 10 dev queries
+(`python scripts/run_experiment.py --queries queries/dev_queries.csv --run dev --systems trustrag`),
+export and label them (`export_labels.py --run dev`, one reviewer is enough), then
+`python scripts/calibrate.py --labels labels/dev_labelling.xlsx`. This fits θ0 to θ4 and the isotonic map g and saves
+`data/calibration.pkl`. Do it BEFORE the main run, or delete `results/main/trustrag.jsonl` and re-run TrustRAG after it.
