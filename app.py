@@ -112,7 +112,11 @@ st.markdown("Explainable product recommendation with a knowledge graph, multi-ag
             f"confidence · Amazon Reviews 2023, **{cfg['category']}**")
 
 runs = load_runs()
-live_ok, _ = check_ollama(cfg) if cfg["models"]["backend"] == "real" else (True, None)
+preview = cfg["models"].get("llm_preview", False)
+live_ok, _ = check_ollama(cfg) if cfg["models"]["backend"] == "real" and not preview else (True, None)
+if preview:
+    st.warning("UI preview mode: no language model is used. Retrieval, the knowledge graph and verification are real, "
+               "but the answer text is just the evidence and facts listed. Never use these answers as results.")
 modes = (["Live"] if live_ok else []) + (["Replay saved results"] if runs else [])
 with st.sidebar:
     st.header("Settings")

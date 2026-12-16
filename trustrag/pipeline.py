@@ -247,31 +247,48 @@ class Engine:
         return round(z, 4)  # before calibrate.py has been run, kappa = z (uncalibrated)
 
     def synthesizer(self, query, rec, evidence):
-        """Writes the explanation from verified claims only, then re-verifies each sentence it wrote."""
+        """Writes the explanation from verified claims only, then checks that each sentence it wrote is grounded
+        in those verified claims (NLI: premise = verified claims, hypothesis = sentence). A sentence that no
+        verified claim entails is dropped. If every sentence is dropped, the verified claims are shown as written."""
         use_ver = self.cfg["ablation"]["use_verifier"]
         keep = [c for c in rec["claims"] if not use_ver or c["label"] in ("supported", "partially supported")]
-        facts = "\n".join(f"- {c['text']} (evidence: {', '.join(e['eid'] for e in c['evidence'][:2])})" for c in keep)
-        if not facts:
+        if not keep:
             return [], 0.0
+        name = self.short_title(rec["parent_asin"], 8)
+        facts = "\n".join(f"- {c['text']}" for c in keep)
         system = ("You write short, factual product explanations. Use ONLY the facts given. "
-                  "Do not add any other facts, numbers or features.")
-        user = (f"Shopping need: {query}\nProduct: {self.short_title(rec['parent_asin'], 14)}\n"
-                f"Verified facts:\n{facts}\n\nWrite 2 or 3 sentences explaining why this product does or does not fit "
-                "the need, using only these facts.")
+                  "Do not add any other facts, numbers, features or opinions.")
+        user = (f"Product: {name}\nVerified facts from customer reviews:\n{facts}\n\n"
+                f"Write one short sentence for each fact, in the same order, restating that fact about this product. "
+                "Do not add anything else.")
         text, llm_s = self.chat(system, user)
+        sents = [x for x in (split_sentences(text) or [text]) if len(x.split()) >= 3]
+        if not use_ver:
+            return [{"text": x, "dropped": False, "label": None, "kappa": None} for x in sents], llm_s
+        tau = self.cfg["verification"]["tau_s"]
         out = []
-        for sent in split_sentences(text) or [text]:
-            if use_ver:
-                attrs = match_attributes(sent)
-                attr = max(attrs, key=attrs.get) if attrs else None
-                r = self.verify_claim(sent, attr, evidence)
-                r["kappa"] = self.calibrate(r["z"])
-                if self.cfg["verification"]["drop_unsupported"] and r["label"] in ("contradicted", "unsupported"):
-                    out.append({"text": sent, "dropped": True, **_slim(r)})
-                    continue
-                out.append({"text": sent, "dropped": False, **_slim(r)})
-            else:
-                out.append({"text": sent, "dropped": False, "label": None, "kappa": None})
+        for sent in sents:
+            # premise for each verified claim: the claim itself; plus all verified claims together
+            prem = [f"{name}: {c['text']}" for c in keep] + [f"{name}: " + " ".join(c["text"] for c in keep)]
+            probs = self.nli.score([(pr, sent) for pr in prem])
+            best = int(np.argmax([pe for pe, _ in probs[:-1]]))
+            pe_best, pc_best = probs[best]
+            pe_all, pc_all = probs[-1]
+            grounded = max(pe_best, pe_all) >= tau and max(pc_best, pc_all) < tau
+            c = keep[best]
+            r = {"label": c["label"] if grounded else "unsupported", "rho": c.get("rho"), "v": c.get("v"),
+                 "delta": c.get("delta"), "m": c.get("m"), "z": c.get("z"),
+                 "kappa": c.get("kappa") if grounded else 0.0,
+                 "p_entail_facts": round(max(pe_best, pe_all), 3), "grounded_in": c["text"],
+                 "evidence_ids": [e["eid"] for e in c.get("evidence", [])[:3]]}
+            drop = not grounded and self.cfg["verification"]["drop_unsupported"]
+            out.append({"text": sent, "dropped": drop, **r})
+        if not any(not x["dropped"] for x in out):
+            # nothing the LLM wrote was grounded: fall back to the verified claims themselves
+            out += [{"text": c["text"], "dropped": False, "label": c["label"], "rho": c.get("rho"),
+                     "v": c.get("v"), "delta": c.get("delta"), "m": c.get("m"), "z": c.get("z"),
+                     "kappa": c.get("kappa"), "grounded_in": c["text"], "fallback": True,
+                     "evidence_ids": [e["eid"] for e in c.get("evidence", [])[:3]]} for c in keep]
         return out, llm_s
 
 

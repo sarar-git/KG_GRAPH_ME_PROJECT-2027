@@ -11,6 +11,7 @@ sampling:
 
 models:
   backend: real                 # real | stub   (stub = tiny stand-ins for testing only, never for paper results)
+  llm_preview: false            # true = no LLM: real KG, retrieval and NLI, but answers are the listed facts (UI preview only)
   llm: llama3.2                 # Ollama model tag (Llama 3.2 3B); fits a 4 GB GPU
   ollama_url: http://localhost:11434
   embedder: sentence-transformers/all-MiniLM-L6-v2

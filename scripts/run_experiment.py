@@ -39,6 +39,8 @@ if __name__ == "__main__":
     ap.add_argument("--limit", type=int, default=None, help="only the first N queries (for a quick check)")
     a = ap.parse_args()
     cfg = load_config(a.config, {k: parse_value(v) for k, v in (s.split("=", 1) for s in a.set)})
+    if cfg["models"].get("llm_preview"):
+        raise SystemExit("llm_preview is true in config.yaml: set it to false before running experiments.")
     if cfg["models"]["backend"] == "real":
         ok, info = check_ollama(cfg)
         if not ok:

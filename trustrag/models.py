@@ -121,7 +121,8 @@ def load_models(cfg, need_llm=True, need_nli=True):
     stub = cfg["models"]["backend"] == "stub"
     emb = StubEmbedder(cfg) if stub else STEmbedder(cfg)
     nli = (StubNLI() if stub else HFNLI(cfg)) if need_nli else None
-    llm = (StubLLM(cfg) if stub else OllamaLLM(cfg)) if need_llm else None
+    preview = cfg["models"].get("llm_preview", False)
+    llm = (StubLLM(cfg) if stub or preview else OllamaLLM(cfg)) if need_llm else None
     return emb, nli, llm
 
 
