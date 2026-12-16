@@ -1,0 +1,17 @@
+numpy
+pandas
+scipy
+scikit-learn
+networkx
+matplotlib
+openpyxl
+pyyaml
+requests
+faiss-cpu
+rank-bm25
+langgraph
+streamlit
+psutil
+sentence-transformers
+transformers
+torch
