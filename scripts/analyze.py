@@ -48,13 +48,21 @@ def ece_brier(conf, correct, bins=10):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--labels", required=True)
+    ap.add_argument("--labels", required=True, help="workbook with reviewer_1 filled (and reviewer_2, if both used one copy)")
+    ap.add_argument("--reviewer2", help="optional: reviewer 2's own copy; its labels go into reviewer_2")
+    ap.add_argument("--key", help="optional: the original workbook with the hidden Key sheet, "
+                                  "if the reviewers were given copies without it")
     a = ap.parse_args()
     name = os.path.splitext(os.path.basename(a.labels))[0].replace("_labelling", "")
     out = os.path.join(ROOT, "analysis", name)
     os.makedirs(out, exist_ok=True)
     claims = pd.read_excel(a.labels, sheet_name="Claims")
-    key = pd.read_excel(a.labels, sheet_name="Key")
+    key = pd.read_excel(a.key or a.labels, sheet_name="Key")
+    if a.reviewer2:
+        r2 = pd.read_excel(a.reviewer2, sheet_name="Claims")
+        # reviewer 2 may have typed in either column of their own copy
+        r2["lab"] = r2["reviewer_2"].where(r2["reviewer_2"].notna(), r2["reviewer_1"])
+        claims["reviewer_2"] = claims["claim_id"].map(dict(zip(r2.claim_id, r2.lab)))
     for c in ("reviewer_1", "reviewer_2", "final_label"):
         claims[c] = claims[c].map(clean)
 
